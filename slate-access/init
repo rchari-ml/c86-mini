@@ -55,3 +55,8 @@ kubectl logs deployment/guacamole -n guacamole
 
 kubectl logs deployment/guacd -n guacamole
 
+
+# To increase capacity for concurrent sessions
+kubectl -n guacamole scale deployment guacamole --replicas=8
+
+kubectl -n guacamole scale deployment guacd --replicas=2
