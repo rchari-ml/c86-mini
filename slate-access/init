@@ -51,6 +51,39 @@ gcloud compute firewall-rules create \
   --target-tags=cka-lab-vm
 
 
+# Best practice: starts 
+# 1. deny laternal movement (Priority 900)
+gcloud compute firewall-rules create deny-slate-lab-lateral-movement \
+  --network=default \
+  --direction=EGRESS \
+  --action=DENY \
+  --rules=all \
+  --destination-ranges=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 \
+  --target-tags=cka-lab-vm \
+  --priority=900
+
+# 2. Allow outbound HTTP/HTTPS, DNS, and NTP to the internet (Priority 950)
+gcloud compute firewall-rules create allow-slate-lab-web-egress \
+  --network=default \
+  --direction=EGRESS \
+  --action=ALLOW \
+  --rules=tcp:80,tcp:443,tcp:53,udp:53,udp:123 \
+  --destination-ranges=0.0.0.0/0 \
+  --target-tags=cka-lab-vm \
+  --priority=950
+
+# 3. Deny all other outbound internet ports (Priority 1000)
+gcloud compute firewall-rules create deny-slate-lab-other-egress \
+  --network=default \
+  --direction=EGRESS \
+  --action=DENY \
+  --rules=all \
+  --destination-ranges=0.0.0.0/0 \
+  --target-tags=cka-lab-vm \
+  --priority=1000
+
+# Best practice: ends
+
 # Lastly, verify deployments
 kubectl get all -n guacamole
 
