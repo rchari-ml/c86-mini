@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guacamole
+  namespace: guacamole
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: guacamole
+  template:
+    metadata:
+      labels:
+        app: guacamole
+    spec:
+      containers:
+        - name: guacamole
+          image: guacamole/guacamole:1.6.0
+          ports:
+            - containerPort: 8080
+
+          env:
+            - name: GUACD_HOSTNAME
+              value: guacd
+
+            - name: GUACD_PORT
+              value: "4822"
+
+            - name: WEBAPP_CONTEXT
+              value: ROOT
+
+            - name: JSON_ENABLED
+              value: "true"
+
+            - name: JSON_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: guac-json-secret
+                  key: JSON_SECRET_KEY
+
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guacamole
+  namespace: guacamole
+spec:
+  type: ClusterIP
+  selector:
+    app: guacamole
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

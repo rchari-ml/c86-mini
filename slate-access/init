@@ -1,0 +1,57 @@
+# slate access includes Apache Guacamole to facilitate lab participant
+# access to the associated VM
+#
+#
+# 1. Start with namespace
+kubectl create namespace guacamole
+
+# 2. Create a secret for the Guacamole database password. SAVE it for later use.
+openssl rand -hex 16
+
+# 3. Add the secret to GKE cluster
+kubectl -n guacamole create secret generic guac-json-secret \
+  --from-literal=JSON_SECRET_KEY='KEEP_IT_SECRET'
+
+# 4. Deployment and Service - Run file guacd.yaml 
+kubectl apply -f guacd.yaml
+
+# Check if things are running fine
+kubectl get pods -n guacamole
+kubectl get svc -n guacamole
+
+# 5. Deploy Guacamole web application
+kubectl apply -f guacamole.yaml
+
+kubectl get pods -n guacamole
+kubectl logs deployment/guacamole -n guacamole
+
+# 6. Configure your existing NGINX Ingress
+kubectl apply -f guacamole-ingress.yaml
+
+# 7. Connect GKE to participant VMs
+#
+# Create firewall rule. This is a two step process.
+# A> Get the Network name YOUR_VPC_NETWORK and POD IP range YOUR_GKE_POD_CIDR
+gcloud container clusters describe \
+  c8-labs-sravana-ap-21 \
+  --region asia-south2 \
+  --format="table(network, clusterIpv4Cidr)"
+
+# B> Use the IP range to create the firewall rule. RDP port is 3389
+gcloud compute firewall-rules create \
+  allow-guac-to-slate-rdp \
+  --network=YOUR_VPC_NETWORK \
+  --direction=INGRESS \
+  --action=ALLOW \
+  --rules=tcp:3389 \
+  --source-ranges=YOUR_GKE_POD_CIDR \
+  --target-tags=cka-lab-vm
+
+
+# Lastly, verify deployments
+kubectl get all -n guacamole
+
+kubectl logs deployment/guacamole -n guacamole
+
+kubectl logs deployment/guacd -n guacamole
+
