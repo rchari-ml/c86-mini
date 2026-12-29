@@ -28,6 +28,9 @@ kubectl logs deployment/guacamole -n guacamole
 # 6. Configure your existing NGINX Ingress
 kubectl apply -f guacamole-ingress.yaml
 
+# Check if it is applied
+kubectl describe ingress guacamole-ingress -n guacamole
+
 # 7. Connect GKE to participant VMs
 #
 # Create firewall rule. This is a two step process.
