@@ -32,6 +32,9 @@ spec:
             - name: JSON_ENABLED
               value: "true"
 
+            - name: REMOTE_IP_VALVE_ENABLED
+              value: "true"
+
             - name: JSON_SECRET_KEY
               valueFrom:
                 secretKeyRef:
