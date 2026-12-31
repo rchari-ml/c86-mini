@@ -96,3 +96,129 @@ kubectl logs deployment/guacd -n guacamole
 kubectl -n guacamole scale deployment guacamole --replicas=8
 
 kubectl -n guacamole scale deployment guacd --replicas=2
+
+
+
+#########
+Golden VM Image to speed up Slate startup time
+
+# 1. Ensure all packages and XRDP config are baked in:
+sudo apt update
+sudo DEBIAN_FRONTEND=noninteractive apt install -y xfce4 xfce4-goodies xrdp dbus-x11
+sudo adduser xrdp ssl-cert
+sudo systemctl enable xrdp
+
+# 2. Set default xfce4 globally
+echo "xfce4-session" | sudo tee /etc/skel/.xsession
+echo "xfce4-session" | sudo tee /home/adminvm/.xsession
+sudo chown adminvm:adminvm /home/adminvm/.xsession
+
+# 3. Disable NTP boot service:
+# GCP VMs already sync time via google-guest-agent/systemd-timesyncd, so disable ntp
+sudo systemctl disable --now ntp.service 2>/dev/null || true
+
+# 4. Run this script as-is to make it ready for CKA labs using multipass
+grep -cwE 'vmx|svm' /proc/cpuinfo
+
+cat << 'EOF' > install_k8s_lab_tools.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "=== a1. Updating system and installing prerequisites ==="
+sudo apt-get update -y
+sudo apt-get install -y apt-transport-https ca-certificates curl gpg software-properties-common cpu-checker
+
+echo "=== a2. Installing KVM & libvirt ==="
+sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils virtinst
+sudo systemctl enable --now libvirtd
+sudo usermod -aG libvirt,kvm "$USER"
+
+echo "=== a3. Installing Multipass (via Snap) ==="
+sudo snap install multipass
+# Optional: Configure Multipass to use libvirt driver instead of default QEMU if desired
+# sudo multipass set local.driver=libvirt
+
+echo "=== a4. Installing kubectl & kubeadm (Official Kubernetes v1.32 Repo) ==="
+PROTO="https://"
+K8S_HOST="pkgs.k8s.io"
+K8S_PATH="core:/stable:/v1.32/deb"
+K8S_URL="${PROTO}${K8S_HOST}/${K8S_PATH}"
+
+sudo mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL "${K8S_URL}/Release.key" | sudo gpg --dearmor --yes -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] ${K8S_URL}/ /" | sudo tee /etc/apt/sources.list.d/kubernetes.list
+
+sudo apt-get update -y
+sudo apt-get install -y kubelet kubeadm kubectl
+sudo apt-mark hold kubelet kubeadm kubectl
+
+echo "=== a5. Installing Helm ==="
+HELM_SUB="raw."
+HELM_HOST="githubusercontent.com"
+HELM_PATH="helm/helm/main/scripts/get-helm-3"
+curl -fsSL "${PROTO}${HELM_SUB}${HELM_HOST}/${HELM_PATH}" | bash
+
+echo "=== a6. Verifying Installations ==="
+echo "--- KVM Check ---"
+kvm-ok || true
+echo "--- Libvirtd Status ---"
+systemctl is-active libvirtd
+echo "--- Multipass Version ---"
+multipass version
+echo "--- kubectl Version ---"
+kubectl version --client
+echo "--- kubeadm Version ---"
+kubeadm version -o short
+echo "--- Helm Version ---"
+helm version --short
+
+echo "================================================================="
+echo "Setup complete! Log out and log back in (or run 'newgrp libvirt')"
+echo "so your user group permissions for KVM/libvirt take effect."
+echo "================================================================="
+EOF
+
+chmod +x install_k8s_lab_tools.sh
+./install_k8s_lab_tools.sh
+newgrp libvirt
+
+
+# 5. Clean cloud-init and shut down for imaging:
+sudo apt clean
+sudo cloud-init clean --logs
+sudo shutdown -h now
+
+# 5. Lets create our golden image 
+gcloud compute images create ubuntu-xfce-xrdp-golden \
+  --source-disk=raghu-hj-gmail-com-pro-slate \
+  --source-disk-zone=asia-south2-a \
+  --licenses="https://www.googleapis.com/compute/v1/projects/vm-options/global/licenses/enable-vmx" \
+  --project=c8-labs
+
+#####
+# Helpful tips and commands 
+#####
+# check status of xrdp 
+sudo systemctl status xrdp
+
+# Use loginctl to see every active login session managed by systemd, including desktop environments and remote connections
+loginctl list-sessions
+
+# analyse cloud init script, who is taking more or less time 
+sudo cloud-init analyze blame
+
+# Check if nested virtualisation is enabled 
+#• Greater than 0 (e.g., 8): Nested virtualization (vmx on Intel N2 CPUs) is active and exposed to the guest OS.
+#• 0: Nested virtualization is disabled on this VM or image.
+grep -cwE "vmx|svm" /proc/cpuinfo
+
+
+# Confirm /dev/kvm exists (crw-rw---- 1 root kvm ...) so Multipass, QEMU, or KVM hypervisors can launch nested VMs.
+ls -l /dev/kvm
+
+# check if kvm can be used 
+# Expected output:
+#    INFO: /dev/kvm exists
+#    KVM acceleration can be used
+kvm-ok
+
